@@ -1,0 +1,84 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.ownerId;
+    }
+
+    function willBeDocOwner() {
+      return isAuthenticated() && request.auth.uid == request.resource.data.ownerId;
+    }
+
+    // Users collection: users can read/write only their own profile
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow write: if isOwner(userId);
+    }
+
+    // Projects collection: users can only manage their own projects
+    match /projects/{projectId} {
+      allow read: if isAuthenticated() && (resource.data.isPrivate == false || resource.data.ownerId == request.auth.uid);
+      allow create: if willBeDocOwner();
+      allow update, delete: if isDocOwner();
+    }
+
+    // Pipelines collection: access restricted to project/owner
+    match /pipelines/{pipelineId} {
+      allow read: if isAuthenticated() && (resource.data.ownerId == request.auth.uid);
+      allow create: if willBeDocOwner();
+      allow update, delete: if isDocOwner();
+    }
+
+    // Deployments collection: access restricted to authorized team/owner
+    match /deployments/{deploymentId} {
+      allow read: if isAuthenticated() && (resource.data.ownerId == request.auth.uid);
+      allow create: if willBeDocOwner();
+      allow update, delete: if isDocOwner();
+    }
+
+    // Activities collection: owner can view timeline events
+    match /activities/{activityId} {
+      allow read: if isAuthenticated() && (resource.data.ownerId == request.auth.uid);
+      allow create: if willBeDocOwner();
+      allow update, delete: if isDocOwner();
+    }
+
+    // Notifications collection: strictly private to recipient
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow create: if isAuthenticated();
+      allow update, delete: if isAuthenticated() && resource.data.userId == request.auth.uid;
+    }
+
+    // Part 2: Device Tokens for FCM Push Notifications
+    match /users/{userId}/device_tokens/{tokenId} {
+      allow read, write: if isOwner(userId);
+    }
+
+    // Part 2: Workflow Runs synced from GitHub Actions Webhooks
+    match /workflow_runs/{runId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+
+    // Part 2: Notification History and Deduplication
+    match /notification_history/{historyId} {
+      allow read, update: if isAuthenticated();
+      allow create: if isAuthenticated();
+    }
+
+    match /notification_dedup/{dedupId} {
+      allow read, write: if isAuthenticated();
+    }
+  }
+}

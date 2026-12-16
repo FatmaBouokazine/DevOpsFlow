@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "579867162184",
+    "project_id": "devopsflow-9ab3d",
+    "storage_bucket": "devopsflow-9ab3d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:579867162184:android:42a7681dddfe53f1e18a7d",
+        "android_client_info": {
+          "package_name": "com.example.devopsflow"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAKXDGYyzPSmLXrbgnTiJYHt6MHLZFmd-4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
