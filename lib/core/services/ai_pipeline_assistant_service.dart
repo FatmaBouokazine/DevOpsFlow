@@ -1,3 +1,17 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
+/// Stack technique détecté pour adapter les commandes CI.
+enum ProjectTechStack {
+  flutter,      // Dart / Flutter
+  java,         // Java / Maven / Gradle
+  javascript,   // Node.js / npm / yarn
+  python,       // Python / pip
+  dotnet,       // C# / .NET
+  go,           // Go
+  rust,         // Rust
+  unknown,      // Inconnu / générique
+}
+
 class AiAnalysisResult {
   final String category;
   final String summary;
@@ -22,7 +36,14 @@ class AiPipelineAssistantService {
   AiPipelineAssistantService._();
   static final AiPipelineAssistantService instance = AiPipelineAssistantService._();
 
-  // Pattern to detect and scrub API tokens, secrets, Bearer tokens, private keys
+  // Détection automatique depuis l'environnement (utile si appelé depuis Flutter)
+  ProjectTechStack get currentTechStack {
+    if (kIsWeb) return ProjectTechStack.javascript;
+    // Par défaut on considère Flutter si l'app tourne dans ce contexte
+    return ProjectTechStack.flutter;
+  }
+
+  // Pattern pour masquer les secrets
   static final RegExp _secretPattern = RegExp(
     r'(Bearer\s+[A-Za-z0-9\-\._~\+\/]+=*)|(ghp_[A-Za-z0-9]{36})|(github_pat_[A-Za-z0-9_]{82})|(AIza[0-9A-Za-z-_]{35})|([a-zA-Z0-9_-]{20,}:[a-zA-Z0-9_-]{20,})',
     caseSensitive: false,
@@ -32,14 +53,84 @@ class AiPipelineAssistantService {
     return rawLogs.replaceAllMapped(_secretPattern, (match) => '***REDACTED_SECRET***');
   }
 
+  /// Commandes de test selon le stack technique
+  List<String> _testCommands(ProjectTechStack stack) {
+    switch (stack) {
+      case ProjectTechStack.java:
+        return ['mvn test', 'mvn test -Dtest=YourTestName'];
+      case ProjectTechStack.javascript:
+        return ['npm test', 'npm test -- --testNamePattern="YourTestName"'];
+      case ProjectTechStack.python:
+        return ['pytest -v', 'pytest -k "YourTestName"'];
+      case ProjectTechStack.dotnet:
+        return ['dotnet test', 'dotnet test --filter "FullyQualifiedName~YourTestName"'];
+      case ProjectTechStack.go:
+        return ['go test ./...', 'go test -run YourTestName ./...'];
+      case ProjectTechStack.rust:
+        return ['cargo test', 'cargo test your_test_name'];
+      case ProjectTechStack.flutter:
+      case ProjectTechStack.unknown:
+      default:
+        return ['flutter test --reporter=expanded', 'flutter test --plain-name "YourTestName"'];
+    }
+  }
+
+  /// Commandes d'analyse statique selon le stack technique
+  List<String> _analyzeCommands(ProjectTechStack stack) {
+    switch (stack) {
+      case ProjectTechStack.java:
+        return ['mvn validate', 'mvn checkstyle:check'];
+      case ProjectTechStack.javascript:
+        return ['npm run lint', 'npx eslint .'];
+      case ProjectTechStack.python:
+        return ['flake8 .', 'mypy .'];
+      case ProjectTechStack.dotnet:
+        return ['dotnet build', 'dotnet format --verify-changes'];
+      case ProjectTechStack.go:
+        return ['go vet ./...', 'golangci-lint run'];
+      case ProjectTechStack.rust:
+        return ['cargo clippy', 'cargo fmt --check'];
+      case ProjectTechStack.flutter:
+      case ProjectTechStack.unknown:
+      default:
+        return ['flutter analyze'];
+    }
+  }
+
+  /// Commandes de gestion des dépendances selon le stack technique
+  List<String> _dependencyCommands(ProjectTechStack stack) {
+    switch (stack) {
+      case ProjectTechStack.java:
+        return ['mvn dependency:tree', 'mvn versions:display-dependency-updates'];
+      case ProjectTechStack.javascript:
+        return ['npm outdated', 'npm update'];
+      case ProjectTechStack.python:
+        return ['pip list --outdated', 'pip install -r requirements.txt --upgrade'];
+      case ProjectTechStack.dotnet:
+        return ['dotnet list package --outdated', 'dotnet add package'];
+      case ProjectTechStack.go:
+        return ['go list -m all', 'go get ./...'];
+      case ProjectTechStack.rust:
+        return ['cargo outdated', 'cargo update'];
+      case ProjectTechStack.flutter:
+      case ProjectTechStack.unknown:
+      default:
+        return ['flutter pub outdated', 'flutter pub upgrade'];
+    }
+  }
+
   AiAnalysisResult analyzeFailure({
     required String pipelineName,
     required String stageName,
     required String logs,
+    ProjectTechStack techStack = ProjectTechStack.flutter,
   }) {
     final cleanLogs = sanitizeLogs(logs).toLowerCase();
+    final tests = _testCommands(techStack);
+    final analyze = _analyzeCommands(techStack);
+    final deps = _dependencyCommands(techStack);
 
-    // 1. Security Compliance & Vulnerability Scan Failure
+    // 1. Sécurité
     if (cleanLogs.contains('cve-') ||
         cleanLogs.contains('trivy') ||
         cleanLogs.contains('vulnerability') ||
@@ -60,8 +151,7 @@ class AiPipelineAssistantService {
         ],
         recommendedCommands: [
           'trivy image <your-image-tag>',
-          'flutter pub outdated',
-          'npm audit fix',
+          ...deps,
         ],
         educationalConcept: 'DevSecOps shifts security left by testing for vulnerabilities in CI before code reaches staging or production environments.',
       );
@@ -73,7 +163,7 @@ class AiPipelineAssistantService {
         cleanLogs.contains('assertion') ||
         cleanLogs.contains('failing tests:') ||
         stageName.toLowerCase().contains('test')) {
-      return const AiAnalysisResult(
+      return AiAnalysisResult(
         category: 'Automated Test Regression',
         summary: 'One or more automated unit, widget, or integration tests failed during workflow verification.',
         rootCauses: [
@@ -86,10 +176,7 @@ class AiPipelineAssistantService {
           'Verify asynchronous operations use pumpAndSettle() or properly await Futures.',
           'Update test assertions if the business logic change was intentional.',
         ],
-        recommendedCommands: [
-          'flutter test --reporter=expanded',
-          'flutter test --plain-name "YourTestName"',
-        ],
+        recommendedCommands: tests,
         educationalConcept: 'Continuous Integration ensures that newly merged commits maintain backwards compatibility and do not break established regression test suites.',
       );
     }
@@ -126,7 +213,7 @@ class AiPipelineAssistantService {
         cleanLogs.contains('conflict') ||
         cleanLogs.contains('could not resolve') ||
         cleanLogs.contains('pub get failed')) {
-      return const AiAnalysisResult(
+      return AiAnalysisResult(
         category: 'Dependency Version Solving Conflict',
         summary: 'Package manager could not find a set of package versions compatible with all dependency constraints.',
         rootCauses: [
@@ -135,13 +222,10 @@ class AiPipelineAssistantService {
         ],
         suggestedFixes: [
           'Upgrade the restrictive package constraint to a newer major/minor version.',
-          'Run "flutter pub outdated" to inspect version incompatibilities.',
-          'Commit pubspec.lock to ensure reproducible builds across runners.',
+          ...deps.map((c) => 'Run "$c" to inspect version incompatibilities.').take(2).toList(),
+          'Commit lock file to ensure reproducible builds across runners.',
         ],
-        recommendedCommands: [
-          'flutter pub outdated',
-          'flutter pub upgrade',
-        ],
+        recommendedCommands: deps,
         educationalConcept: 'Semantic versioning (SemVer) allows automated dependency management while preventing breaking API changes from destabilizing builds.',
       );
     }
@@ -162,7 +246,7 @@ class AiPipelineAssistantService {
       ],
       recommendedCommands: [
         'git status',
-        'flutter analyze',
+        ...analyze,
       ],
       educationalConcept: 'CI/CD pipelines automate building, testing, and deployment to deliver software updates to end users rapidly and reliably.',
     );
